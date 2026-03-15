@@ -1,0 +1,402 @@
+[
+    {
+        "id": "50f5bb9b1505dd23",
+        "type": "tab",
+        "label": "Final Project",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "939a43b976744e9d",
+        "type": "group",
+        "z": "50f5bb9b1505dd23",
+        "style": {
+            "stroke": "#999999",
+            "stroke-opacity": "1",
+            "fill": "none",
+            "fill-opacity": "1",
+            "label": true,
+            "label-position": "nw",
+            "color": "#a4a4a4"
+        },
+        "nodes": [
+            "aeec0a06d5c6b665",
+            "cdf68cb35d391c2a",
+            "3273486fe61e5b1c",
+            "3ae1d4bf8d26f2fb",
+            "962d1f608f5cd18f",
+            "6f9c57da50eb6ff8",
+            "47f155a09a48e04f",
+            "c788b6a06bb7395a",
+            "0c13f883dea32579",
+            "56f4f078068749b3",
+            "3db84df6aa75c1f6"
+        ],
+        "x": 234,
+        "y": 239,
+        "w": 1072,
+        "h": 322
+    },
+    {
+        "id": "aeec0a06d5c6b665",
+        "type": "grovepi-led",
+        "z": "50f5bb9b1505dd23",
+        "g": "939a43b976744e9d",
+        "name": "light Alart",
+        "pin": "3",
+        "x": 900,
+        "y": 280,
+        "wires": []
+    },
+    {
+        "id": "cdf68cb35d391c2a",
+        "type": "grovepi-buzzer",
+        "z": "50f5bb9b1505dd23",
+        "g": "939a43b976744e9d",
+        "name": "Sound Alart",
+        "pin": "4",
+        "x": 910,
+        "y": 340,
+        "wires": []
+    },
+    {
+        "id": "3273486fe61e5b1c",
+        "type": "camerapi-takephoto",
+        "z": "50f5bb9b1505dd23",
+        "g": "939a43b976744e9d",
+        "filemode": "0",
+        "filename": "latest.jpg",
+        "filedefpath": "1",
+        "filepath": "",
+        "fileformat": "jpeg",
+        "resolution": "8",
+        "rotation": "0",
+        "fliph": "0",
+        "flipv": "0",
+        "brightness": "50",
+        "contrast": "0",
+        "sharpness": "0",
+        "quality": "80",
+        "imageeffect": "none",
+        "exposuremode": "auto",
+        "iso": "0",
+        "agcwait": "1.0",
+        "led": "0",
+        "awb": "auto",
+        "name": "Camera",
+        "x": 900,
+        "y": 400,
+        "wires": [
+            [
+                "56f4f078068749b3"
+            ]
+        ]
+    },
+    {
+        "id": "3ae1d4bf8d26f2fb",
+        "type": "mqtt out",
+        "z": "50f5bb9b1505dd23",
+        "g": "939a43b976744e9d",
+        "name": "Send to Broker",
+        "topic": "iot/group3/security/kitB/zoneB/event",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "49869506cb92d988",
+        "x": 920,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "id": "962d1f608f5cd18f",
+        "type": "function",
+        "z": "50f5bb9b1505dd23",
+        "g": "939a43b976744e9d",
+        "name": "Process Data",
+        "func": "// ====== Config ======\nlet THRESHOLD_TRIGGER = 100;   // 超过这个值触发报警\nlet THRESHOLD_RESET   = 95;    // 低于这个值才重新布防（防抖动）\n\n// 如果你的灯/蜂鸣器是“低电平有效”，就用下面这组：\n// ON = 0, OFF = 1\nlet LIGHT_ON  = 0;\nlet LIGHT_OFF = 1;\nlet SOUND_ON  = 0;\nlet SOUND_OFF = 1;\n\n// 如果你测试发现是“高电平有效”，就改成：\n// let LIGHT_ON  = 1;\n// let LIGHT_OFF = 0;\n// let SOUND_ON  = 1;\n// let SOUND_OFF = 0;\n\n\n// ====== State ======\nlet alarming = context.get(\"alarming\") || false;\nlet armed = context.get(\"armed\");\n\n// 第一次运行时，默认允许触发\nif (armed === undefined) {\n    armed = true;\n    context.set(\"armed\", true);\n}\n\nlet value = Number(msg.payload);\n\n// 防止 payload 不是数字\nif (isNaN(value)) {\n    node.warn(\"Invalid sensor value: \" + msg.payload);\n    return null;\n}\n\n\n// ====== Recovery / Rearm ======\n// 当传感器恢复正常时，重新允许下一次触发\nif (value < THRESHOLD_RESET) {\n    context.set(\"armed\", true);\n\n    // 如果你希望恢复正常时顺便刷新 dashboard 为 SAFE，可以打开下面这段：\n    /*\n    let timeStr = new Date().toLocaleString();\n    return [\n        null,\n        null,\n        null,\n        null,\n        {\n            payload: {\n                title: \"Zone B Window Security\",\n                status: \"SAFE\",\n                led: \"OFF\",\n                buzzer: \"OFF\",\n                camera: \"IDLE\",\n                last_event: timeStr,\n                sensor_value: value\n            }\n        }\n    ];\n    */\n\n    return null;\n}\n\n\n// ====== Trigger Alarm ======\nif (value > THRESHOLD_TRIGGER && armed && !alarming) {\n    context.set(\"alarming\", true);\n    context.set(\"armed\", false);   // 触发后锁住，必须恢复正常后才允许下一次报警\n\n    let ts = Date.now();\n    let timeStr = new Date(ts).toLocaleString();\n\n    let lightMsg = {\n        payload: LIGHT_ON\n    };\n\n    let soundMsg = {\n        payload: SOUND_ON\n    };\n\n    let cameraMsg = {\n        payload: 1\n    };\n\n    let mqttMsg = {\n        topic: \"iot/group3/security/kitB/zoneB/event\",\n        payload: {\n            ts: ts,\n            device_id: \"kitB_window\",\n            zone: \"zoneB\",\n            event: \"tamper_triggered\",\n            status: \"Abnormal\",\n            camera: \"snapshot_taken\",\n            sensor_value: value\n        }\n    };\n\n    let dashMsg = {\n        payload: {\n            title: \"Zone B Window Security\",\n            status: \"INTRUSION DETECTED\",\n            led: \"ON\",\n            buzzer: \"ON\",\n            camera: \"SNAPSHOT TAKEN\",\n            last_event: timeStr,\n            sensor_value: value\n        }\n    };\n\n    // 5秒后关闭灯和蜂鸣器\n    setTimeout(function () {\n        let ts2 = Date.now();\n        let timeStr2 = new Date(ts2).toLocaleString();\n\n        context.set(\"alarming\", false);\n\n        node.send([\n            { payload: LIGHT_OFF },   // output 1 -> light Alert\n            { payload: SOUND_OFF },   // output 2 -> Sound Alert\n            null,                     // output 3 -> Camera\n            null,                     // output 4 -> MQTT\n            {\n                payload: {\n                    title: \"Zone B Window Security\",\n                    status: \"SAFE\",\n                    led: \"OFF\",\n                    buzzer: \"OFF\",\n                    camera: \"IDLE\",\n                    last_event: timeStr2,\n                    sensor_value: value\n                }\n            }\n        ]);\n    }, 5000);\n\n    return [lightMsg, soundMsg, cameraMsg, mqttMsg, dashMsg];\n}\n\n\n// ====== Default ======\nreturn null;",
+        "outputs": 5,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 600,
+        "y": 420,
+        "wires": [
+            [
+                "aeec0a06d5c6b665"
+            ],
+            [
+                "cdf68cb35d391c2a"
+            ],
+            [
+                "3273486fe61e5b1c"
+            ],
+            [
+                "3ae1d4bf8d26f2fb"
+            ],
+            [
+                "47f155a09a48e04f"
+            ]
+        ]
+    },
+    {
+        "id": "6f9c57da50eb6ff8",
+        "type": "comment",
+        "z": "50f5bb9b1505dd23",
+        "g": "939a43b976744e9d",
+        "name": "Zone B Window",
+        "info": "",
+        "x": 340,
+        "y": 340,
+        "wires": []
+    },
+    {
+        "id": "47f155a09a48e04f",
+        "type": "ui-template",
+        "z": "50f5bb9b1505dd23",
+        "g": "939a43b976744e9d",
+        "group": "df937609ab5a67df",
+        "page": "",
+        "ui": "",
+        "name": "templete",
+        "order": 3,
+        "width": 0,
+        "height": 0,
+        "head": "",
+        "format": "<div style=\"\n    padding:16px;\n    background:#f7f9fc;\n    border-radius:16px;\n    box-shadow:0 4px 14px rgba(0,0,0,0.12);\n    font-family:Arial, sans-serif;\n\">\n\n    <div style=\"\n        font-size:24px;\n        font-weight:700;\n        margin-bottom:14px;\n        color:#1f2937;\n    \">\n        Zone B Window Security\n    </div>\n\n    <div style=\"\n        padding:14px;\n        border-radius:12px;\n        text-align:center;\n        font-size:22px;\n        font-weight:700;\n        margin-bottom:16px;\n        color:white;\n        background: {{msg.payload.status === 'INTRUSION DETECTED' ? '#d32f2f' : '#2e7d32'}};\n    \">\n        {{msg.payload.status}}\n    </div>\n\n    <div style=\"\n        display:grid;\n        grid-template-columns:1fr 1fr;\n        gap:12px;\n    \">\n\n        <div style=\"\n            background:white;\n            border-radius:12px;\n            padding:14px;\n            box-shadow:0 2px 8px rgba(0,0,0,0.08);\n        \">\n            <div style=\"font-size:14px; color:#6b7280; margin-bottom:6px;\">Red LED</div>\n            <div style=\"\n                font-size:22px;\n                font-weight:700;\n                color: {{msg.payload.led === 'ON' ? '#d32f2f' : '#374151'}};\n            \">\n                {{msg.payload.led}}\n            </div>\n        </div>\n\n        <div style=\"\n            background:white;\n            border-radius:12px;\n            padding:14px;\n            box-shadow:0 2px 8px rgba(0,0,0,0.08);\n        \">\n            <div style=\"font-size:14px; color:#6b7280; margin-bottom:6px;\">Buzzer</div>\n            <div style=\"\n                font-size:22px;\n                font-weight:700;\n                color: {{msg.payload.buzzer === 'ON' ? '#ef6c00' : '#374151'}};\n            \">\n                {{msg.payload.buzzer}}\n            </div>\n        </div>\n\n        <div style=\"\n            background:white;\n            border-radius:12px;\n            padding:14px;\n            box-shadow:0 2px 8px rgba(0,0,0,0.08);\n        \">\n            <div style=\"font-size:14px; color:#6b7280; margin-bottom:6px;\">Camera</div>\n            <div style=\"\n                font-size:20px;\n                font-weight:700;\n                color: {{msg.payload.camera === 'SNAPSHOT TAKEN' ? '#1565c0' : '#374151'}};\n            \">\n                {{msg.payload.camera}}\n            </div>\n        </div>\n\n        <div style=\"\n            background:white;\n            border-radius:12px;\n            padding:14px;\n            box-shadow:0 2px 8px rgba(0,0,0,0.08);\n        \">\n            <div style=\"font-size:14px; color:#6b7280; margin-bottom:6px;\">Last Event</div>\n            <div style=\"\n                font-size:18px;\n                font-weight:600;\n                color:#111827;\n                line-height:1.4;\n            \">\n                {{msg.payload.last_event}}\n            </div>\n        </div>\n\n    </div>\n</div>",
+        "storeOutMessages": true,
+        "passthru": true,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 900,
+        "y": 520,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "c788b6a06bb7395a",
+        "type": "grove digital sensor",
+        "z": "50f5bb9b1505dd23",
+        "g": "939a43b976744e9d",
+        "name": "",
+        "board": "15c6107c0f6fc471",
+        "sensor": "ultrasonic",
+        "repeat": "0.5",
+        "pin": "2",
+        "x": 350,
+        "y": 420,
+        "wires": [
+            [
+                "962d1f608f5cd18f",
+                "3db84df6aa75c1f6"
+            ]
+        ]
+    },
+    {
+        "id": "0c13f883dea32579",
+        "type": "ui-template",
+        "z": "50f5bb9b1505dd23",
+        "g": "939a43b976744e9d",
+        "group": "df937609ab5a67df",
+        "page": "",
+        "ui": "",
+        "name": "Picture",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "head": "",
+        "format": "<template>\n    <div style=\"text-align: center;\">\n        <p>Latest photos: </p>\n        <img :src=\"msg.payload\" style=\"max-width: 100%; height: auto; border: 2px solid #ccc; border-radius: 8px;\">\n    </div>\n</template>",
+        "storeOutMessages": true,
+        "passthru": true,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 1220,
+        "y": 400,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "56f4f078068749b3",
+        "type": "function",
+        "z": "50f5bb9b1505dd23",
+        "g": "939a43b976744e9d",
+        "name": "function 2",
+        "func": "// 1. 取得相機原始資料並轉為 Base64\nconst base64Data = msg.payload.toString('base64');\nconst base64Full = \"data:image/jpeg;base64,\" + base64Data;\n\n// 2. 輸出 1：直接給 Dashboard 顯示 (拍完立刻觸發)\nlet msgToUI = {\n    payload: base64Full\n};\n\nreturn msgToUI;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1060,
+        "y": 400,
+        "wires": [
+            [
+                "0c13f883dea32579"
+            ]
+        ]
+    },
+    {
+        "id": "3db84df6aa75c1f6",
+        "type": "debug",
+        "z": "50f5bb9b1505dd23",
+        "g": "939a43b976744e9d",
+        "name": "debug 6",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 580,
+        "y": 500,
+        "wires": []
+    },
+    {
+        "id": "49869506cb92d988",
+        "type": "mqtt-broker",
+        "name": "",
+        "broker": "10.0.0.215",
+        "port": 1883,
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": 4,
+        "keepalive": 60,
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "df937609ab5a67df",
+        "type": "ui-group",
+        "name": "Zone B Status",
+        "page": "2a50e539fdc8c31e",
+        "width": 6,
+        "height": 1,
+        "order": 1,
+        "showTitle": true,
+        "className": "",
+        "visible": "true",
+        "disabled": "false",
+        "groupType": "default"
+    },
+    {
+        "id": "15c6107c0f6fc471",
+        "type": "board-config",
+        "board": "GrovePi"
+    },
+    {
+        "id": "2a50e539fdc8c31e",
+        "type": "ui-page",
+        "name": "Zone B Window",
+        "ui": "9baa6c5ad8b0dbee",
+        "path": "/page3",
+        "icon": "home",
+        "layout": "grid",
+        "theme": "36bfbe426a80a4ad",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": "0",
+                "cols": "3"
+            },
+            {
+                "name": "Tablet",
+                "px": "576",
+                "cols": "6"
+            },
+            {
+                "name": "Small Desktop",
+                "px": "768",
+                "cols": "9"
+            },
+            {
+                "name": "Desktop",
+                "px": "1024",
+                "cols": "12"
+            }
+        ],
+        "order": 1,
+        "className": "",
+        "visible": true,
+        "disabled": "false"
+    },
+    {
+        "id": "9baa6c5ad8b0dbee",
+        "type": "ui-base",
+        "name": "TCSS 573 Dashboard",
+        "path": "/dashboard",
+        "appIcon": "",
+        "includeClientData": true,
+        "acceptsClientConfig": [
+            "ui-notification",
+            "ui-control"
+        ],
+        "showPathInSidebar": false,
+        "headerContent": "page",
+        "navigationStyle": "default",
+        "titleBarStyle": "default",
+        "showReconnectNotification": true,
+        "notificationDisplayTime": 1,
+        "showDisconnectNotification": true,
+        "allowInstall": false
+    },
+    {
+        "id": "36bfbe426a80a4ad",
+        "type": "ui-theme",
+        "name": "Default Theme",
+        "colors": {
+            "surface": "#ffffff",
+            "primary": "#0094CE",
+            "bgPage": "#eeeeee",
+            "groupBg": "#ffffff",
+            "groupOutline": "#cccccc"
+        },
+        "sizes": {
+            "density": "default",
+            "pagePadding": "12px",
+            "groupGap": "12px",
+            "groupBorderRadius": "4px",
+            "widgetGap": "12px"
+        }
+    },
+    {
+        "id": "c40ea74a3919a67a",
+        "type": "global-config",
+        "env": [],
+        "modules": {
+            "node-red-contrib-iot4h-grovepi": "1.1.1",
+            "node-red-contrib-camerapi": "0.0.39",
+            "@flowfuse/node-red-dashboard": "1.30.2",
+            "unisannio-node-red-contrib-grovepi": "1.0.1"
+        }
+    }
+]
